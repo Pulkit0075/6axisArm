@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>6‑Axis Robot Controller</title>
+  <style>
+    :root {
+      --pad: 14px;
+      --radius: 14px;
+    }
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, "Helvetica Neue", Arial, "Noto Sans", sans-serif; margin: 0; background:#0b0c10; color:#e6edf3; }
+    header { display:flex; gap:12px; align-items:center; padding: var(--pad); border-bottom:1px solid #1f2328; position: sticky; top:0; background:#0b0c10; z-index:10; }
+    header h1 { font-size: 18px; margin:0; font-weight: 600; }
+    .sub { opacity:.8; font-size:12px; }
+
+    .wrap { max-width: 980px; margin: 0 auto; padding: var(--pad); display:grid; grid-template-columns: 1fr; gap: var(--pad); }
+
+    .card { background:#0f1115; border:1px solid #1f2328; border-radius: var(--radius); padding: var(--pad); }
+    .card h2 { margin:0 0 8px; font-size:16px; font-weight:600; }
+
+    .grid { display:grid; grid-template-columns: repeat(auto-fit,minmax(260px,1fr)); gap: var(--pad); }
+
+    .row { display:flex; gap:8px; align-items:center; margin:8px 0; }
+    .row label { width: 120px; font-size:13px; opacity:.9; }
+    .val { min-width: 44px; text-align:right; font-variant-numeric: tabular-nums; opacity:.85; }
+    input[type=range] { width:100%; }
+
+    .btn { background:#1b1f24; color:#e6edf3; border:1px solid #30363d; padding:8px 12px; border-radius:10px; cursor:pointer; font-weight:600; }
+    .btn:hover { background:#21262d; }
+    .btn.ghost { background:transparent; }
+    .btn.danger { background:#2b1416; border-color:#5b1e23; color:#ffd7d7; }
+    .btn.primary { background:#1f6feb; border-color:#1f6feb; }
+
+    .status { font-size:12px; padding:4px 8px; border-radius:999px; display:inline-flex; gap:6px; align-items:center; border:1px solid #30363d; }
+    .dot { width:8px; height:8px; border-radius:50%; background:#6e7681; }
+    .dot.ok { background:#3fb950; }
+    .dot.bad { background:#f85149; }
+    .muted { opacity:.7; }
+
+    .flex { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+    .right { margin-left:auto; }
+    .stack { display:flex; flex-direction:column; gap:8px; }
+    .note { font-size:12px; opacity:.75; }
+    code { background:#11131a; padding:2px 6px; border-radius:8px; border:1px solid #232a33; }
+
+    .row .unit { opacity:.6; width:32px; text-align:center; font-size:12px; }
+
+    .cols-2 { display:grid; grid-template-columns: 1fr 1fr; gap: var(--pad); }
+    @media (max-width: 820px) { .cols-2 { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>6‑Axis Robot Controller</h1>
+    <div class="sub">3× continuous (speed) + 3× standard (angle)</div>
+    <span class="right status" id="wsStatus"><span class="dot" id="wsDot"></span><span id="wsText">Disconnected</span></span>
+  </header>
+
+  <div class="wrap">
+
+    <div class="card">
+      <h2>Connection</h2>
+      <div class="flex">
+        <label for="host" class="muted">ESP host</label>
+        <input id="host" placeholder="192.168.4.1" value="192.168.4.1" style="flex:1; padding:8px; border-radius:10px; border:1px solid #30363d; background:#0b0c10; color:#e6edf3;">
+        <label class="muted">Port</label>
+        <input id="port" value="81" style="width:84px; padding:8px; border-radius:10px; border:1px solid #30363d; background:#0b0c10; color:#e6edf3;">
+        <button class="btn" id="btnConnect">Connect</button>
+        <button class="btn ghost" id="btnDisconnect">Disconnect</button>
+      </div>
+      <div class="note">This page uses <strong>WebSocket</strong> to talk to your ESP8266/ESP32 firmware. Expected protocol: newline‑terminated commands like <code>A:90</code>, <code>B:120</code>, <code>S1:30</code>, etc.</div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h2>Standard Servos (Angles)</h2>
+        <div class="row">
+          <label for="a">Joint A</label>
+          <input id="s1" type="range" min="0" max="180" value="90">
+          <div class="val"><span id="aVal">90</span>°</div>
+        </div>
+        <div class="row">
+          <label for="b">Joint B</label>
+          <input id="s2" type="range" min="0" max="180" value="90">
+          <div class="val"><span id="bVal">90</span>°</div>
+        </div>
+        <div class="row">
+          <label for="c">Joint C</label>
+          <input id="s3" type="range" min="0" max="180" value="90">
+          <div class="val"><span id="cVal">90</span>°</div>
+        </div>
+        <div class="flex" style="margin-top:8px;">
+          <button class="btn" id="centerAngles">Center (90°)</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Continuous Servos (Speed)</h2>
+        <div class="row">
+          <label for="s1">CR1</label>
+          <span class="unit">-</span>
+          <input id="a" type="range" min="-100" max="100" value="0">
+          <div class="val"><span id="s1Val">0</span>%</div>
+        </div>
+        <div class="row">
+          <label for="s2">CR2</label>
+          <span class="unit">-</span>
+          <input id="b" type="range" min="-100" max="100" value="0">
+          <div class="val"><span id="s2Val">0</span>%</div>
+        </div>
+        <div class="row">
+          <label for="s3">CR3</label>
+          <span class="unit">-</span>
+          <input id="c" type="range" min="-100" max="100" value="0">
+          <div class="val"><span id="s3Val">0</span>%</div>
+        </div>
+        <div class="flex" style="margin-top:8px;">
+          <button class="btn" id="stopAll">Stop All</button>
+          <button class="btn ghost" id="zeroSpeeds">Zero Speeds</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Presets & Sequences</h2>
+      <div class="cols-2">
+        <div class="stack">
+          <div class="flex">
+            <button class="btn" id="savePose">Save Pose</button>
+            <select id="poseSlot" style="flex:1; padding:8px; border-radius:10px; border:1px solid #30363d; background:#0b0c10; color:#e6edf3;">
+              <option value="0">Slot 1</option>
+              <option value="1">Slot 2</option>
+              <option value="2">Slot 3</option>
+              <option value="3">Slot 4</option>
+            </select>
+            <button class="btn ghost" id="loadPose">Load</button>
+          </div>
+          <div class="note">A "pose" stores A/B/C angles and CR1/2/3 speeds. Stored in your browser (localStorage).</div>
+        </div>
+        <div class="stack">
+          <div class="flex">
+            <label class="muted">Tween</label>
+            <input id="tweenMs" type="number" value="1200" min="0" step="100" style="width:110px; padding:8px; border-radius:10px; border:1px solid #30363d; background:#0b0c10; color:#e6edf3;">
+            <button class="btn" id="homePose">Go Home</button>
+            <button class="btn primary" id="playSeq">Play Demo Sequence</button>
+            <button class="btn danger" id="estop">E‑Stop</button>
+          </div>
+          <div class="note">Tween ramps smoothly to the target pose over N milliseconds. E‑Stop immediately sets CR speeds to 0 and keeps current angles.</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Logs</h2>
+      <pre id="log" style="white-space:pre-wrap; max-height:200px; overflow:auto; margin:0;">Ready.</pre>
+    </div>
+
+  </div>
+
+  <script>
+    // ---------------------------
+    // Transport (WebSocket)
+    // ---------------------------
+    let ws = null;
+    const wsDot = document.getElementById('wsDot');
+    const wsText = document.getElementById('wsText');
+    const logEl = document.getElementById('log');
+
+    function setStatus(ok, txt){
+      wsDot.className = 'dot ' + (ok === true ? 'ok' : ok === false ? 'bad' : '');
+      wsText.textContent = txt;
+    }
+
+    function log(msg){
+      const t = new Date().toLocaleTimeString();
+      logEl.textContent += `\n[${t}] ${msg}`;
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    function connect(){
+      const host = document.getElementById('host').value.trim();
+      const port = document.getElementById('port').value.trim();
+      if(ws){ try{ ws.close(); }catch{} }
+      const url = `ws://${host}:${port}/`;
+      log(`Connecting to ${url} ...`);
+      ws = new WebSocket(url);
+      ws.onopen = () => { setStatus(true, 'Connected'); log('WebSocket open.'); flushQueue(); };
+      ws.onclose = () => { setStatus(null, 'Disconnected'); log('WebSocket closed.'); };
+      ws.onerror = (e) => { setStatus(false, 'Error'); log('WebSocket error.'); };
+      ws.onmessage = (ev) => { /* optional: display MCU messages */ log(`RX: ${ev.data}`); };
+    }
+
+    document.getElementById('btnConnect').addEventListener('click', connect);
+    document.getElementById('btnDisconnect').addEventListener('click', ()=>{ if(ws) ws.close(); });
+
+    // ---------------------------
+    // Command queue + rate limit
+    // ---------------------------
+    const q = [];
+    let sending = false;
+
+    function sendCmd(cmd){
+      // newline-terminated, matches Arduino/ESP parser
+      q.push(cmd.endsWith('\n') ? cmd : cmd + '\n');
+      flushQueue();
+    }
+
+    function flushQueue(){
+      if(!ws || ws.readyState !== 1) return; // not open
+      if(sending) return;
+      sending = true;
+      const pump = () => {
+        if(!q.length || !ws || ws.readyState !== 1){ sending = false; return; }
+        const next = q.shift();
+        try { ws.send(next); } catch { sending = false; return; }
+        // pace messages to avoid flooding MCU serial link
+        setTimeout(pump, 8); // 125 msgs/sec max
+      };
+      pump();
+    }
+
+    // ---------------------------
+    // UI bindings
+    // ---------------------------
+    const a = document.getElementById('a');
+    const b = document.getElementById('b');
+    const c = document.getElementById('c');
+    const s1 = document.getElementById('s1');
+    const s2 = document.getElementById('s2');
+    const s3 = document.getElementById('s3');
+
+    const aVal = document.getElementById('aVal');
+    const bVal = document.getElementById('bVal');
+    const cVal = document.getElementById('cVal');
+    const s1Val = document.getElementById('s1Val');
+    const s2Val = document.getElementById('s2Val');
+    const s3Val = document.getElementById('s3Val');
+
+    function bindAngle(el, label, key){
+      const send = () => { label.textContent = el.value; sendCmd(`${key}:${el.value}`); };
+      el.addEventListener('input', send);
+      el.addEventListener('change', send);
+    }
+    function bindSpeed(el, label, key){
+      const send = () => { label.textContent = el.value; sendCmd(`${key}:${el.value}`); };
+      el.addEventListener('input', send);
+      el.addEventListener('change', send);
+    }
+
+    bindAngle(a, aVal, 'A');
+    bindAngle(b, bVal, 'B');
+    bindAngle(c, cVal, 'C');
+    bindSpeed(s1, s1Val, 'S1');
+    bindSpeed(s2, s2Val, 'S2');
+    bindSpeed(s3, s3Val, 'S3');
+
+    document.getElementById('centerAngles').addEventListener('click', ()=>{
+      a.value = b.value = c.value = 90;
+      aVal.textContent = bVal.textContent = cVal.textContent = 90;
+      sendCmd('A:90'); sendCmd('B:90'); sendCmd('C:90');
+    });
+
+    document.getElementById('zeroSpeeds').addEventListener('click', ()=>{
+      s1.value = s2.value = s3.value = 0;
+      s1Val.textContent = s2Val.textContent = s3Val.textContent = 0;
+      sendCmd('S1:0'); sendCmd('S2:0'); sendCmd('S3:0');
+    });
+
+    document.getElementById('stopAll').addEventListener('click', ()=>{
+      // hard stop: zero speeds first
+      s1.value = s2.value = s3.value = 0;
+      s1Val.textContent = s2Val.textContent = s3Val.textContent = 0;
+      sendCmd('S1:0'); sendCmd('S2:0'); sendCmd('S3:0');
+    });
+
+    document.getElementById('estop').addEventListener('click', ()=>{
+      // Emergency stop: immediate CR stop
+      s1.value = s2.value = s3.value = 0;
+      s1Val.textContent = s2Val.textContent = s3Val.textContent = 0;
+      sendCmd('S1:0'); sendCmd('S2:0'); sendCmd('S3:0');
+      log('E‑Stop pressed.');
+    });
+
+    // ---------------------------
+    // Tweening (smooth moves)
+    // ---------------------------
+    function lerp(a,b,t){ return a + (b-a)*t; }
+
+    function tweenToPose(target, ms){
+      ms = Math.max(0, ms|0);
+      const start = { A:+a.value, B:+b.value, C:+c.value, S1:+s1.value, S2:+s2.value, S3:+s3.value };
+      const t0 = performance.now();
+      const step = (now)=>{
+        const t = Math.min(1, (now - t0)/ms);
+        // angles use integer degrees
+        const A = Math.round(lerp(start.A, target.A, t));
+        const B = Math.round(lerp(start.B, target.B, t));
+        const C = Math.round(lerp(start.C, target.C, t));
+        const S1v = Math.round(lerp(start.S1, target.S1, t));
+        const S2v = Math.round(lerp(start.S2, target.S2, t));
+        const S3v = Math.round(lerp(start.S3, target.S3, t));
+
+        if(A !== +a.value){ a.value = A; aVal.textContent = A; sendCmd(`A:${A}`); }
+        if(B !== +b.value){ b.value = B; bVal.textContent = B; sendCmd(`B:${B}`); }
+        if(C !== +c.value){ c.value = C; cVal.textContent = C; sendCmd(`C:${C}`); }
+        if(S1v !== +s1.value){ s1.value = S1v; s1Val.textContent = S1v; sendCmd(`S1:${S1v}`); }
+        if(S2v !== +s2.value){ s2.value = S2v; s2Val.textContent = S2v; sendCmd(`S2:${S2v}`); }
+        if(S3v !== +s3.value){ s3.value = S3v; s3Val.textContent = S3v; sendCmd(`S3:${S3v}`); }
+
+        if(t < 1) requestAnimationFrame(step);
+      };
+      if(ms === 0){
+        ['A','B','C','S1','S2','S3'].forEach(k=> sendCmd(`${k}:${target[k]}`));
+        a.value = target.A; aVal.textContent = target.A;
+        b.value = target.B; bVal.textContent = target.B;
+        c.value = target.C; cVal.textContent = target.C;
+        s1.value = target.S1; s1Val.textContent = target.S1;
+        s2.value = target.S2; s2Val.textContent = target.S2;
+        s3.value = target.S3; s3Val.textContent = target.S3;
+      } else {
+        requestAnimationFrame(step);
+      }
+    }
+
+    // ---------------------------
+    // Presets (localStorage)
+    // ---------------------------
+    const slotSel = document.getElementById('poseSlot');
+    function currentPose(){
+      return { A:+a.value, B:+b.value, C:+c.value, S1:+s1.value, S2:+s2.value, S3:+s3.value };
+    }
+    function savePose(){
+      const slot = slotSel.value;
+      const pose = currentPose();
+      localStorage.setItem('pose'+slot, JSON.stringify(pose));
+      log(`Saved pose to slot ${+slot+1}.`);
+    }
+    function loadPose(){
+      const slot = slotSel.value;
+      const s = localStorage.getItem('pose'+slot);
+      if(!s){ log('No pose stored in this slot.'); return; }
+      const pose = JSON.parse(s);
+      const ms = +document.getElementById('tweenMs').value || 800;
+      tweenToPose(pose, ms);
+      log(`Loaded pose from slot ${+slot+1}.`);
+    }
+    document.getElementById('savePose').addEventListener('click', savePose);
+    document.getElementById('loadPose').addEventListener('click', loadPose);
+
+    // Home pose (centered angles, zero CR speeds)
+    document.getElementById('homePose').addEventListener('click', ()=>{
+      const ms = +document.getElementById('tweenMs').value || 800;
+      tweenToPose({A:90,B:90,C:90,S1:0,S2:0,S3:0}, ms);
+    });
+
+    // Demo sequence (edit as needed)
+    document.getElementById('playSeq').addEventListener('click', async ()=>{
+      const ms = +document.getElementById('tweenMs').value || 800;
+      const seq = [
+        {A:90,B:90,C:90,S1:0,S2:0,S3:0},
+        {A:45,B:120,C:60,S1:20,S2:0,S3:-20},
+        {A:135,B:70,C:120,S1:-20,S2:15,S3:0},
+        {A:90,B:90,C:90,S1:0,S2:0,S3:0}
+      ];
+      for(const p of seq){
+        tweenToPose(p, ms);
+        await new Promise(r=> setTimeout(r, ms + 80));
+      }
+    });
+
+    // Auto-try connect on load (useful for ESP AP @ 192.168.4.1)
+    window.addEventListener('load', ()=>{
+      setStatus(null, 'Disconnected');
+      // Uncomment to auto-connect on load:
+      // connect();
+    });
+  </script>
+</body>
+</html>
